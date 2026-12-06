@@ -79,3 +79,9 @@ __recovery/
 
 # Boss dependency manager vendor folder https://github.com/HashLoad/boss
 modules/
+# Hasil uji lokal AddLib
+uji-hasil.txt
+AddLib-uji-kerja-*/
+Win64/Release/uji-dcu/
+AddLib.Uji.exe
+AddLib-boot.txt

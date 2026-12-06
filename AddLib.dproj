@@ -131,6 +131,11 @@
             <Form>Form1</Form>
             <FormType>dfm</FormType>
         </DCCReference>
+        <DCCReference Include="AddLib.PathTools.pas"/>
+        <DCCReference Include="AddLib.BdsInfo.pas"/>
+        <DCCReference Include="AddLib.FolderScan.pas"/>
+        <DCCReference Include="AddLib.RegistryWriter.pas"/>
+        <DCCReference Include="AddLib.SelfTest.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>
