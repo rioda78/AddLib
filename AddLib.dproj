@@ -136,6 +136,7 @@
         <DCCReference Include="AddLib.FolderScan.pas"/>
         <DCCReference Include="AddLib.RegistryWriter.pas"/>
         <DCCReference Include="AddLib.SelfTest.pas"/>
+        <DCCReference Include="AddLib.Integrity.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>

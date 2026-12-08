@@ -10,7 +10,8 @@ uses
   System.Win.Registry,
   Winapi.Windows,
   AddLib.PathTools,
-  AddLib.BdsInfo;
+  AddLib.BdsInfo,
+  AddLib.Integrity;
 
 type
   TLibraryPathKind = (lpkSearchPath, lpkBrowsingPath);
@@ -64,12 +65,16 @@ type
     function ValueNameFor(PathKind: TLibraryPathKind): string;
     function ExportValueToRegFile(const KeyPath, ValueName, Value,
       DestinationFileName: string): string;
+    function ExportPlannedResultsToRegFiles(
+      const BatchResult: TLibraryWriteBatchResult;
+      const DestinationDirectory: string): TArray<string>;
     function ApplyRequests(const Requests: TArray<TLibraryWriteRequest>
       ): TLibraryWriteBatchResult;
   end;
 
 function LibraryPathKindCaption(PathKind: TLibraryPathKind): string;
 function DefaultBackupDirectory: string;
+function ResolveWritableBackupDirectory: string;
 
 implementation
 
@@ -93,6 +98,40 @@ begin
   if LocalAppData = '' then
     LocalAppData := TPath.GetHomePath;
   Result := TPath.Combine(TPath.Combine(LocalAppData, 'AddLib'), 'cadangan');
+end;
+
+function DirectoryAllowsWrite(const DirectoryPath: string): Boolean;
+var
+  ProbeFileName: string;
+begin
+  try
+    if not TDirectory.Exists(DirectoryPath) then
+      TDirectory.CreateDirectory(DirectoryPath);
+    ProbeFileName := TPath.Combine(DirectoryPath,
+      'addlib-probe-' + FormatDateTime('yyyymmddhhnnsszzz', Now) + '.tmp');
+    TFile.WriteAllText(ProbeFileName, 'ok');
+    TFile.Delete(ProbeFileName);
+    Result := True;
+  except
+    Result := False;
+  end;
+end;
+
+function ResolveWritableBackupDirectory: string;
+var
+  PreferredDirectory: string;
+  BesideExecutableDirectory: string;
+begin
+  PreferredDirectory := DefaultBackupDirectory;
+  if DirectoryAllowsWrite(PreferredDirectory) then
+    Exit(PreferredDirectory);
+
+  BesideExecutableDirectory := TPath.Combine(
+    ExtractFilePath(ParamStr(0)), 'cadangan');
+  if DirectoryAllowsWrite(BesideExecutableDirectory) then
+    Exit(BesideExecutableDirectory);
+
+  Result := PreferredDirectory;
 end;
 
 function EscapeRegFileString(const Value: string): string;
@@ -249,7 +288,12 @@ begin
     Registry.RootKey := FRootKey;
     if not Registry.OpenKey(KeyPath, False) then
     begin
-      ErrorText := 'Kunci registry tidak ditemukan: ' + KeyPath;
+      ErrorText := Format(
+        'Tidak dapat membuka kunci untuk ditulis: %s (kode %d: %s)',
+        [KeyPath, Registry.LastError, SysErrorMessage(Registry.LastError)]);
+      if (Registry.LastError = ERROR_ACCESS_DENIED) and
+        CurrentProcessIsLowIntegrity then
+        ErrorText := ErrorText + sLineBreak + LowIntegrityExplanation;
       Exit;
     end;
     try
@@ -257,7 +301,11 @@ begin
       Result := True;
     except
       on ErrorItem: Exception do
+      begin
         ErrorText := ErrorItem.Message;
+        if CurrentProcessIsLowIntegrity then
+          ErrorText := ErrorText + sLineBreak + LowIntegrityExplanation;
+      end;
     end;
   finally
     Registry.Free;
@@ -380,6 +428,44 @@ begin
       Collected.Add(ItemResult);
     end;
     Result.Items := Collected.ToArray;
+  finally
+    Collected.Free;
+  end;
+end;
+
+function TLibraryPathWriter.ExportPlannedResultsToRegFiles(
+  const BatchResult: TLibraryWriteBatchResult;
+  const DestinationDirectory: string): TArray<string>;
+var
+  Item: TLibraryWriteItemResult;
+  TimeStamp: string;
+  SafePlatform: string;
+  SafeValue: string;
+  DestinationFileName: string;
+  Collected: TList<string>;
+begin
+  Collected := TList<string>.Create;
+  try
+    if (DestinationDirectory <> '') and
+      (not TDirectory.Exists(DestinationDirectory)) then
+      TDirectory.CreateDirectory(DestinationDirectory);
+
+    TimeStamp := FormatDateTime('yyyymmdd-hhnnss', Now);
+    for Item in BatchResult.Items do
+    begin
+      if (not Item.MergeResult.Changed) or (Item.ResultingValue = '') then
+        Continue;
+
+      SafePlatform := StringReplace(Item.PlatformKeyName, ' ', '-',
+        [rfReplaceAll]);
+      SafeValue := StringReplace(Item.ValueName, ' ', '', [rfReplaceAll]);
+      DestinationFileName := TPath.Combine(DestinationDirectory,
+        Format('rencana-%s-%s-%s.reg',
+          [SafePlatform, SafeValue, TimeStamp]));
+      Collected.Add(ExportValueToRegFile(Item.RegistryKeyPath, Item.ValueName,
+        Item.ResultingValue, DestinationFileName));
+    end;
+    Result := Collected.ToArray;
   finally
     Collected.Free;
   end;

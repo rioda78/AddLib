@@ -15,7 +15,8 @@ uses
   AddLib.PathTools,
   AddLib.BdsInfo,
   AddLib.FolderScan,
-  AddLib.RegistryWriter;
+  AddLib.RegistryWriter,
+  AddLib.Integrity;
 
 const
   TestRootKeyPath = 'Software\AddLibTest';
@@ -172,6 +173,9 @@ var
   ScanOptions: TFolderScanOptions;
   MergeResult: TPathMergeResult;
   BackupSample: string;
+  PreviewWriter: TLibraryPathWriter;
+  PreviewBatch: TLibraryWriteBatchResult;
+  PlannedFiles: TArray<string>;
   RegistryWritable: Boolean;
   RegistryStatus: string;
 begin
@@ -217,6 +221,8 @@ begin
       'implementation' + sLineBreak + 'end.');
 
     WriteLine(Lines, 'Uji AddLib (kunci registry: HKCU\Software\AddLibTest)');
+    WriteLine(Lines, 'Integritas proses: ' + CurrentProcessIntegrityName);
+    WriteLine(Lines, 'Berkas proses: ' + ParamStr(0));
     WriteLine(Lines, 'Berkas hasil: ' + OutputFileName);
     WriteLine(Lines, 'Folder kerja: ' + WorkRoot);
     WriteLine(Lines, '');
@@ -268,12 +274,41 @@ begin
         Pos(StringReplace(ExistingLibrary, '\', '\\', [rfReplaceAll]), TFile.ReadAllText(BackupSample, TEncoding.Unicode)) > 0);
 
     WriteLine(Lines, '');
+    WriteLine(Lines, '3b. Ekspor hasil rencana ke berkas .reg');
+    PreviewWriter := TLibraryPathWriter.Create(HKEY_CURRENT_USER, TestLibraryPrefix,
+      BackupDirectory);
+    try
+      PreviewBatch := Default(TLibraryWriteBatchResult);
+      SetLength(PreviewBatch.Items, 1);
+      PreviewBatch.Items[0].PlatformKeyName := 'Win32';
+      PreviewBatch.Items[0].PathKind := lpkSearchPath;
+      PreviewBatch.Items[0].RegistryKeyPath := TestLibraryPrefix + '\Win32';
+      PreviewBatch.Items[0].ValueName := LibraryValueNameSearchPath;
+      PreviewBatch.Items[0].ResultingValue := NewFolderOne;
+      PreviewBatch.Items[0].MergeResult := MergeNewPaths('', [NewFolderOne]);
+      PlannedFiles := PreviewWriter.ExportPlannedResultsToRegFiles(PreviewBatch,
+        BackupDirectory);
+      AssertTrue(Lines, FailedCount, 'Berkas rencana .reg dibuat',
+        (Length(PlannedFiles) = 1) and TFile.Exists(PlannedFiles[0]));
+      if (Length(PlannedFiles) = 1) and TFile.Exists(PlannedFiles[0]) then
+        AssertTrue(Lines, FailedCount, 'Berkas rencana memuat folder baru',
+          Pos(StringReplace(NewFolderOne, '\', '\\', [rfReplaceAll]),
+            TFile.ReadAllText(PlannedFiles[0], TEncoding.Unicode)) > 0);
+    finally
+      PreviewWriter.Free;
+    end;
+
+    WriteLine(Lines, '');
     WriteLine(Lines, '4. Tulis ke kunci registry uji (bukan kunci Embarcadero)');
     RegistryWritable := CanWriteTestRegistry(RegistryStatus);
     WriteLine(Lines, '  ' + RegistryStatus);
     if not RegistryWritable then
+    begin
       WriteLine(Lines,
-        '  DILEWATI penulisan registry di sesi ini (bukan kegagalan logika).')
+        '  DILEWATI penulisan registry di sesi ini.');
+      if CurrentProcessIsLowIntegrity then
+        WriteLine(Lines, '  ' + LowIntegrityExplanation.Replace(sLineBreak, sLineBreak + '  '));
+    end
     else
     begin
       DeleteRegistryTree(HKEY_CURRENT_USER, TestRootKeyPath);

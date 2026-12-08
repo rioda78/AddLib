@@ -25,3 +25,15 @@ Win64\Release\AddLib.Uji.exe --uji uji-hasil.txt
 ```
 
 `AddLib.exe --uji` juga menjalankan uji yang sama. Mode ini hanya memakai `HKCU\Software\AddLibTest` (bukan kunci Embarcadero), lalu menghapus kunci itu jika penulisan berhasil. Berkas cadangan contoh dan hasil uji ditulis di folder yang sama dengan berkas hasil.
+
+## Catatan "Access denied" (integritas Low)
+
+Folder `E:\proyek` memiliki label `Mandatory Label\Low Mandatory Level`. Exe yang dibuild di dalamnya mewarisi label itu dan berjalan dengan integritas Low, sehingga penulisan ke `HKCU` ditolak dengan kode 5 (Access is denied).
+
+AddLib sekarang mendeteksi kondisi ini:
+
+- Menampilkan peringatan di jendela utama.
+- Tombol **Cadangkan dan tulis** tidak menulis registry, lalu menawarkan **Simpan rencana ke .reg**.
+- Pesan galat menyebut penyebab dan solusinya.
+
+Untuk menulis langsung, salin `Win64\Release\AddLib.exe` ke folder tanpa label Low (misalnya `%LOCALAPPDATA%\AddLib\`), lalu jalankan salinan itu. AddLib tidak mengubah label integritas `E:\proyek`.

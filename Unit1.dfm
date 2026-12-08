@@ -27,7 +27,7 @@
     Left = 0
     Top = 0
     Width = 1000
-    Height = 118
+    Height = 156
     Align = alTop
     BevelOuter = bvNone
     Padding.Left = 8
@@ -53,9 +53,24 @@
     end
     object LabelIdeWarning: TLabel
       Left = 8
-      Top = 74
+      Top = 72
       Width = 984
-      Height = 36
+      Height = 32
+      Anchors = [akLeft, akTop, akRight]
+      AutoSize = False
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = clMaroon
+      Font.Height = -12
+      Font.Name = 'Segoe UI'
+      Font.Style = []
+      ParentFont = False
+      WordWrap = True
+    end
+    object LabelIntegrityWarning: TLabel
+      Left = 8
+      Top = 106
+      Width = 984
+      Height = 44
       Anchors = [akLeft, akTop, akRight]
       AutoSize = False
       Font.Charset = DEFAULT_CHARSET
@@ -303,6 +318,15 @@
         Caption = 'Cadangkan dan tulis'
         TabOrder = 1
         OnClick = ButtonWriteClick
+      end
+      object ButtonExportReg: TButton
+        Left = 340
+        Top = 4
+        Width = 210
+        Height = 29
+        Caption = 'Simpan rencana ke .reg'
+        TabOrder = 2
+        OnClick = ButtonExportRegClick
       end
       object MemoLog: TMemo
         Left = 8

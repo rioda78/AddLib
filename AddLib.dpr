@@ -8,7 +8,8 @@ uses
   AddLib.BdsInfo in 'AddLib.BdsInfo.pas',
   AddLib.FolderScan in 'AddLib.FolderScan.pas',
   AddLib.RegistryWriter in 'AddLib.RegistryWriter.pas',
-  AddLib.SelfTest in 'AddLib.SelfTest.pas';
+  AddLib.SelfTest in 'AddLib.SelfTest.pas',
+  AddLib.Integrity in 'AddLib.Integrity.pas';
 
 {$R *.res}
 

@@ -23,7 +23,8 @@ uses
   AddLib.PathTools,
   AddLib.BdsInfo,
   AddLib.FolderScan,
-  AddLib.RegistryWriter;
+  AddLib.RegistryWriter,
+  AddLib.Integrity;
 
 type
   TForm1 = class(TForm)
@@ -32,6 +33,7 @@ type
     ComboDelphiVersion: TComboBox;
     ButtonRefresh: TButton;
     LabelIdeWarning: TLabel;
+    LabelIntegrityWarning: TLabel;
     LabelRegistryPath: TLabel;
     PanelFolder: TPanel;
     LabelRootFolder: TLabel;
@@ -57,6 +59,7 @@ type
     PanelButtons: TPanel;
     ButtonPreview: TButton;
     ButtonWrite: TButton;
+    ButtonExportReg: TButton;
     LabelLog: TLabel;
     MemoLog: TMemo;
     SplitterBottom: TSplitter;
@@ -72,6 +75,7 @@ type
     procedure ButtonUncheckAllPlatformsClick(Sender: TObject);
     procedure ButtonPreviewClick(Sender: TObject);
     procedure ButtonWriteClick(Sender: TObject);
+    procedure ButtonExportRegClick(Sender: TObject);
     procedure TreeFoldersCheckStateChanged(Sender: TCustomTreeView;
       Node: TTreeNode; CheckState: TNodeCheckState);
   private
@@ -81,6 +85,7 @@ type
     procedure AppendLog(const Text: string);
     procedure RefreshVersions;
     procedure RefreshIdeWarning;
+    procedure RefreshIntegrityWarning;
     procedure LoadPlatformsForSelectedVersion;
     function SelectedVersionIndex: Integer;
     function SelectedVersion(out VersionInfo: TBdsVersionInfo): Boolean;
@@ -124,6 +129,7 @@ begin
   CheckBrowsingPath.Checked := True;
   RefreshVersions;
   RefreshIdeWarning;
+  RefreshIntegrityWarning;
 end;
 
 procedure TForm1.FormDestroy(Sender: TObject);
@@ -164,6 +170,25 @@ begin
   finally
     TextBuilder.Free;
   end;
+end;
+
+procedure TForm1.RefreshIntegrityWarning;
+begin
+  if not CurrentProcessIsLowIntegrity then
+  begin
+    LabelIntegrityWarning.Visible := False;
+    LabelIntegrityWarning.Caption := '';
+    Exit;
+  end;
+
+  LabelIntegrityWarning.Caption :=
+    'Peringatan: proses ini berintegritas Low, sehingga penulisan langsung ke HKCU akan ditolak (Access denied). ' +
+    'Salin exe ke ' + SuggestedMediumCopyPath +
+    ' dari Explorer/PowerShell, lalu jalankan salinan itu. ' +
+    'Atau gunakan tombol "Simpan rencana ke .reg".';
+  LabelIntegrityWarning.Visible := True;
+  AppendLog('Integritas proses: ' + CurrentProcessIntegrityName +
+    '. Berkas: ' + ParamStr(0));
 end;
 
 procedure TForm1.RefreshVersions;
@@ -271,6 +296,7 @@ procedure TForm1.ButtonRefreshClick(Sender: TObject);
 begin
   RefreshVersions;
   RefreshIdeWarning;
+  RefreshIntegrityWarning;
 end;
 
 procedure TForm1.ComboDelphiVersionChange(Sender: TObject);
@@ -627,7 +653,7 @@ begin
   if not SelectedVersion(VersionInfo) then
     Exit;
   Result := TLibraryPathWriter.Create(HKEY_CURRENT_USER,
-    VersionInfo.LibraryKeyPath, DefaultBackupDirectory);
+    VersionInfo.LibraryKeyPath, ResolveWritableBackupDirectory);
   Result.DryRun := DryRun;
 end;
 
@@ -659,7 +685,7 @@ begin
       begin
         Builder.AppendLine('Versi: ' + VersionInfo.DisplayCaption);
         Builder.AppendLine('Kunci library: HKCU\' + VersionInfo.LibraryKeyPath);
-        Builder.AppendLine('Cadangan akan disimpan di: ' + DefaultBackupDirectory);
+        Builder.AppendLine('Cadangan akan disimpan di: ' + ResolveWritableBackupDirectory);
         Builder.AppendLine;
       end;
       Builder.Append(BatchResult.PreviewText);
@@ -733,6 +759,16 @@ begin
     Exit;
   end;
 
+  if CurrentProcessIsLowIntegrity then
+  begin
+    AppendLog('Penulisan langsung ke HKCU dibatalkan karena proses berintegritas Low.');
+    if MessageDlg(LowIntegrityExplanation + sLineBreak + sLineBreak +
+      'Simpan hasil rencana ke berkas .reg sekarang?',
+      mtWarning, [mbYes, mbNo], 0) = mrYes then
+      ButtonExportRegClick(Sender);
+    Exit;
+  end;
+
   RunningIde := ListRunningBdsProcesses;
   if not ConfirmWrite(MemoPreview.Text, RunningIde) then
   begin
@@ -753,13 +789,69 @@ begin
     AppendLog(Format(
       'Penulisan selesai. Ditulis: %d, path baru: %d, dilewati/gagal: %d. Cadangan: %s',
       [WriteResult.WrittenCount, WriteResult.AddedCount, WriteResult.FailedCount,
-       DefaultBackupDirectory]));
+       ResolveWritableBackupDirectory]));
     if WriteResult.FailedCount > 0 then
       MessageDlg('Penulisan selesai dengan peringatan. Periksa log dan pratinjau.',
         mtWarning, [mbOK], 0)
     else
       MessageDlg('Penulisan selesai. Nilai lama sudah dicadangkan ke ' +
-        DefaultBackupDirectory, mtInformation, [mbOK], 0);
+        ResolveWritableBackupDirectory, mtInformation, [mbOK], 0);
+  finally
+    Writer.Free;
+  end;
+end;
+
+procedure TForm1.ButtonExportRegClick(Sender: TObject);
+var
+  BatchResult: TLibraryWriteBatchResult;
+  ErrorText: string;
+  Writer: TLibraryPathWriter;
+  ExportedFiles: TArray<string>;
+  ExportedFile: string;
+  DestinationDirectory: string;
+begin
+  if not BuildPreview(BatchResult, ErrorText) then
+  begin
+    MemoPreview.Text := ErrorText;
+    MessageDlg(ErrorText, mtWarning, [mbOK], 0);
+    Exit;
+  end;
+
+  if BatchResult.AddedCount = 0 then
+  begin
+    MessageDlg('Tidak ada path baru yang akan disimpan ke berkas .reg.',
+      mtInformation, [mbOK], 0);
+    Exit;
+  end;
+
+  Writer := CreateWriterForSelectedVersion(True);
+  if Writer = nil then
+  begin
+    MessageDlg('Tidak dapat menyiapkan ekspor berkas .reg.', mtWarning, [mbOK], 0);
+    Exit;
+  end;
+  try
+    DestinationDirectory := ResolveWritableBackupDirectory;
+    ExportedFiles := Writer.ExportPlannedResultsToRegFiles(BatchResult,
+      DestinationDirectory);
+    if Length(ExportedFiles) = 0 then
+    begin
+      AppendLog('Tidak ada berkas rencana .reg yang dibuat.');
+      MessageDlg('Tidak ada berkas rencana .reg yang dibuat.',
+        mtInformation, [mbOK], 0);
+      Exit;
+    end;
+
+    AppendLog('Berkas rencana .reg disimpan di: ' + DestinationDirectory);
+    for ExportedFile in ExportedFiles do
+      AppendLog('  ' + ExportedFile);
+    MessageDlg(
+      'Hasil rencana disimpan ke berkas .reg di:' + sLineBreak +
+      DestinationDirectory + sLineBreak + sLineBreak +
+      'Berkas ini berisi nilai library path yang sudah digabung. ' +
+      'Impor hanya jika Bapak ingin menerapkannya. ' +
+      'Registry Delphi tidak diubah oleh tombol ini.',
+      mtInformation, [mbOK], 0);
   finally
     Writer.Free;
   end;

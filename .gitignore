@@ -85,3 +85,5 @@ AddLib-uji-kerja-*/
 Win64/Release/uji-dcu/
 AddLib.Uji.exe
 AddLib-boot.txt
+uji-hasil-*.txt
+cadangan/
